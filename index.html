@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4.0" />
+  <link rel="stylesheet" href="styles.css?v=4.1" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -144,7 +144,7 @@
         </div>
         <button class="icon-btn" id="logout-btn" onclick="logout()" title="Cerrar sesión" aria-label="Cerrar sesión"><svg class="ic"><use href="#i-logout"/></svg></button>
       </div>
-      <div class="version">v4.0 · Control mensual</div>
+      <div class="version">v4.1 · Control mensual</div>
     </div>
   </nav>
 
@@ -163,6 +163,7 @@
         <div class="dropdown" id="more-menu">
           <button class="icon-btn" onclick="toggleDropdown('more-menu', event)" aria-label="Más opciones"><svg class="ic"><use href="#i-more"/></svg></button>
           <div class="dropdown-menu">
+            <button class="dropdown-item" onclick="generarReporte()"><svg class="ic"><use href="#i-file"/></svg>Reporte del mes (PDF)</button>
             <button class="dropdown-item" onclick="exportCSV()"><svg class="ic"><use href="#i-file"/></svg>Exportar resumen (CSV)</button>
             <button class="dropdown-item" onclick="exportJSON()"><svg class="ic"><use href="#i-download"/></svg>Descargar backup (JSON)</button>
             <label class="dropdown-item ro-hide" style="cursor:pointer"><svg class="ic"><use href="#i-upload"/></svg>Restaurar backup…
@@ -632,6 +633,9 @@
           <div class="panel">
             <div class="panel-header"><span class="panel-title">Cierre de mes</span></div>
             <div class="panel-body">
+              <div class="rp-cfg"><svg class="ic"><use href="#i-file"/></svg><div><strong>Reporte del mes en PDF</strong>
+                <p>Antes de cerrar, descargá el reporte completo para mandarle a tu socio: resultado, reparto, ventas, gastos, sueldos y caja.</p>
+                <button class="btn btn-primary btn-sm" onclick="generarReporte()"><svg class="ic ic-sm"><use href="#i-download"/></svg>Descargar reporte del mes</button></div></div>
               <p class="text-muted" style="margin-bottom:16px">Archiva todo el mes en el historial y arranca uno nuevo: limpia ventas, gastos generales, adelantos y días trabajados. Se mantienen empleados, categorías y plataformas.</p>
               <div class="form-actions" style="margin-top:0">
                 <button class="btn btn-success" onclick="cerrarMes()"><svg class="ic"><use href="#i-archive"/></svg>Cerrar mes y comenzar nuevo</button>
@@ -693,6 +697,20 @@
     <div class="modal-foot">
       <button class="btn btn-ghost" onclick="closeModal('modal-venta')">Cancelar</button>
       <button class="btn btn-primary" onclick="saveVenta()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<div id="rp-stage" aria-hidden="true"></div>
+<div id="rp-overlay" role="dialog" aria-modal="true" aria-label="Reporte del mes">
+  <div class="rp-card-ui">
+    <div class="rp-ico"><svg class="ic"><use href="#i-file"/></svg></div>
+    <div id="rp-status">Armando el reporte…</div>
+    <div class="rp-spin"></div>
+    <div id="rp-actions" style="display:none">
+      <button class="btn btn-primary" id="rp-share" onclick="rpCompartir()"><svg class="ic ic-sm"><use href="#i-link"/></svg>Enviar (WhatsApp, mail…)</button>
+      <button class="btn btn-success" onclick="rpDescargar()"><svg class="ic ic-sm"><use href="#i-download"/></svg>Descargar PDF</button>
+      <button class="btn btn-ghost" onclick="rpCerrar()">Cerrar</button>
     </div>
   </div>
 </div>
@@ -870,6 +888,7 @@
     </div>
     <div class="modal-foot">
       <button class="btn btn-danger ro-hide" onclick="borrarHistorialActual()"><svg class="ic"><use href="#i-trash"/></svg>Eliminar mes</button>
+      <button class="btn btn-ghost" onclick="reporteHistorialActual()"><svg class="ic"><use href="#i-file"/></svg>Reporte PDF</button>
       <button class="btn btn-ghost" onclick="descargarHistorialActual()"><svg class="ic"><use href="#i-download"/></svg>Descargar</button>
       <span class="spacer"></span>
       <button class="btn btn-primary" onclick="closeModal('modal-historial-detail')">Listo</button>
@@ -891,8 +910,9 @@
 
 <div id="toast" role="status" aria-live="polite"><span class="toast-msg"></span><button class="toast-action"></button></div>
 
-<script src="config.js?v=4.0"></script>
-<script src="sync.js?v=4.0"></script>
-<script src="app.js?v=4.0"></script>
+<script src="config.js?v=4.1"></script>
+<script src="sync.js?v=4.1"></script>
+<script src="app.js?v=4.1"></script>
+<script src="reporte.js?v=4.1"></script>
 </body>
 </html>
