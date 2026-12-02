@@ -34,6 +34,7 @@ const PRODUCTOS_CONFIG = [
   { key: 'nuggets',  label: 'Nuggets'  },
   { key: 'aros',     label: 'Aros'     },
   { key: 'boniatos', label: 'Boniatos' },
+  { key: 'cheesebites', label: 'Cheese Bites' },
   { key: 'bebidas',  label: 'Bebidas'  },
 ];
 
@@ -219,7 +220,7 @@ function makeDefaultData() {
       categoriasGastos: [...CATEGORIAS_DEFAULT],
     },
     ventas: [],
-    productos: { burgers: 0, dips: 0, papas: 0, nuggets: 0, aros: 0, boniatos: 0, bebidas: 0 },
+    productos: { burgers: 0, dips: 0, papas: 0, nuggets: 0, aros: 0, boniatos: 0, cheesebites: 0, bebidas: 0 },
     pagos: [],
     balance: { ventas: 0, compras: 0, gastosFijos: 0, sueldos: 0 },
     adelantos: [],
