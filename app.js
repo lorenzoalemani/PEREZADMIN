@@ -485,7 +485,7 @@ function getAllProvs() {
   return list.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 // Devuelve el proveedor con ese nombre; si no existe lo da de alta
-function ensureProveedor(name, categoria = '') {
+function ensureProveedor(name) {
   const nombre = String(name || '').trim();
   if (!nombre) return null;
   const list = data.config.proveedores;
@@ -495,7 +495,7 @@ function ensureProveedor(name, categoria = '') {
   let id = legacyId('proveedor', { nombre: nombre.toLowerCase() }, 0);
   if (list.some(p => p.id === id)) id = uid();
   const usados = new Set(list.map(p => p.color));
-  const p = { id, nombre, categoria, color: CAT_PALETTE.find(c => !usados.has(c)) || catColorFallback(nombre) };
+  const p = { id, nombre, color: CAT_PALETTE.find(c => !usados.has(c)) || catColorFallback(nombre) };
   list.push(p);
   return p;
 }
@@ -1341,10 +1341,7 @@ function provOptions(selected, vacio = 'Sin proveedor') {
 function onProveedorChange() {
   const v = $('gg-proveedor').value;
   $('gg-prov-wrap').style.display = v === '__custom__' ? '' : 'none';
-  if (v === '__custom__') { $('gg-proveedor-custom').focus(); return; }
-  // Trae la categoría de siempre de ese proveedor (se puede cambiar)
-  const cat = getProv(v)?.categoria;
-  if (cat) { fillCategoriaSelect(cat); toggleCategoriaCustom(); }
+  if (v === '__custom__') $('gg-proveedor-custom').focus();
 }
 // Asignar proveedor desde la tabla a un gasto que ya estaba cargado
 function asignarProveedor(gastoId, v) {
@@ -1358,7 +1355,6 @@ function asignarProveedor(gastoId, v) {
   const g = data.gastosGenerales.find(x => x.id === gastoId), p = getProv(v);
   if (!g || !p) return;
   g.provId = p.id; g.proveedor = p.nombre;
-  if (!p.categoria) p.categoria = g.categoria;
   saveData(`Asignado a ${p.nombre}`);
 }
 function openAddGastoGModal() {
@@ -1367,9 +1363,9 @@ function openAddGastoGModal() {
   $('gg-nombre').value = '';
   $('gg-monto').value = '';
   $('gg-categoria-custom').value = '';
-  // Si estás viendo un proveedor o una categoría, ya viene elegido
+  // Si estás viendo un proveedor o una categoría, ya viene elegido (son datos independientes)
   const provPre = gastosGView === 'prov' ? getProv(currentProvFilter) : null;
-  const pre = provPre?.categoria || (gastosGView === 'cat' && currentGastosGFilter !== 'Todos' ? currentGastosGFilter : (data.config.categoriasGastos[0] || ''));
+  const pre = gastosGView === 'cat' && currentGastosGFilter !== 'Todos' ? currentGastosGFilter : (data.config.categoriasGastos[0] || '');
   fillCategoriaSelect(pre);
   $('gg-proveedor').innerHTML = provOptions(provPre?.id || '');
   $('gg-proveedor-custom').value = '';
@@ -1412,8 +1408,7 @@ function saveGastoG() {
     if (!categoria) { showToast('Escribí el nombre de la nueva categoría'); return; }
   } else ensureCategoria(categoria);
   const i = data.gastosGenerales.findIndex(g => g.id === id);
-  const p = provNuevo ? ensureProveedor(provNuevo, categoria) : getProv(provSel);
-  if (p && !p.categoria) p.categoria = categoria;
+  const p = provNuevo ? ensureProveedor(provNuevo) : getProv(provSel);
   const provId = p ? p.id : provSel;
   const proveedor = p ? p.nombre : (provSel ? data.gastosGenerales[i]?.proveedor || '' : '');
   const campos = { fecha, nombre, monto, categoria, medio, provId, proveedor };
@@ -1433,13 +1428,7 @@ function deleteGastoG(id) {
 function openProveedoresModal() {
   renderProveedoresList();
   $('nuevo-proveedor').value = '';
-  $('nuevo-proveedor-cat').innerHTML = provCatOptions('');
   openModal('modal-proveedores');
-}
-function provCatOptions(sel) {
-  const cats = getAllCats();
-  if (sel && !cats.includes(sel)) cats.push(sel);
-  return '<option value="">Categoría habitual…</option>' + cats.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
 }
 function renderProveedoresList() {
   const list = [...data.config.proveedores].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -1450,7 +1439,6 @@ function renderProveedoresList() {
         <input type="color" value="${provColor(p)}" onchange="updateProveedor('${p.id}', 'color', this.value)" aria-label="Color de ${esc(p.nombre)}" />
       </label>
       <input class="input grow" value="${esc(p.nombre)}" onchange="updateProveedor('${p.id}', 'nombre', this.value)" aria-label="Nombre del proveedor" />
-      <select class="input" onchange="updateProveedor('${p.id}', 'categoria', this.value)" aria-label="Categoría habitual">${provCatOptions(p.categoria)}</select>
       <span class="small text-muted prov-tot">${fmt(suyos.reduce((s, g) => s + g.monto, 0))}</span>
       <button class="icon-btn danger" onclick="deleteProveedor('${p.id}')" aria-label="Eliminar proveedor">${ic('trash', 'ic-sm')}</button>
     </div>`;
@@ -1460,7 +1448,7 @@ function addProveedor() {
   const nombre = $('nuevo-proveedor').value.trim();
   if (!nombre) return;
   if (data.config.proveedores.some(p => p.nombre.toLowerCase() === nombre.toLowerCase())) { showToast('Ese proveedor ya existe'); return; }
-  ensureProveedor(nombre, $('nuevo-proveedor-cat').value);
+  ensureProveedor(nombre);
   $('nuevo-proveedor').value = '';
   commit({ toast: 'Proveedor agregado' });
   renderProveedoresList();
@@ -2113,7 +2101,7 @@ function histApply(coll, d, id, v) {
     if (!fields.proveedor) fields.provId = '';
     else if (!rec?.provId || provNombre(rec) !== fields.proveedor) {
       const antes = data.config.proveedores.length;
-      const p = ensureProveedor(fields.proveedor, fields.categoria);
+      const p = ensureProveedor(fields.proveedor);
       fields.provId = p.id; fields.proveedor = p.nombre;
       if (data.config.proveedores.length > antes) commit({ render: false });
     }

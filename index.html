@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4.4" />
+  <link rel="stylesheet" href="styles.css?v=4.5" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -144,7 +144,7 @@
         </div>
         <button class="icon-btn" id="logout-btn" onclick="logout()" title="Cerrar sesión" aria-label="Cerrar sesión"><svg class="ic"><use href="#i-logout"/></svg></button>
       </div>
-      <div class="version">v4.4 · Control mensual</div>
+      <div class="version">v4.5 · Control mensual</div>
     </div>
   </nav>
 
@@ -773,7 +773,7 @@
         <div class="form-group full" id="gg-prov-wrap" style="display:none">
           <label>Nuevo proveedor</label>
           <input type="text" id="gg-proveedor-custom" placeholder="Ej: La Anónima" />
-          <span class="form-hint">Queda guardado con la categoría que elijas acá abajo.</span>
+          <span class="form-hint">Queda guardado para usarlo en próximos gastos.</span>
         </div>
         <div class="form-group full"><label>Descripción <span class="text-muted">(opcional si elegís proveedor)</span></label><input type="text" id="gg-nombre" placeholder="Ej: Compra de harina" /></div>
         <div class="form-group">
@@ -799,11 +799,10 @@
   <div class="modal modal-wide">
     <div class="modal-head"><h3>Proveedores</h3><button class="icon-btn" onclick="closeModal('modal-proveedores')" aria-label="Cerrar"><svg class="ic"><use href="#i-x"/></svg></button></div>
     <div class="modal-body">
-      <p class="form-hint" style="margin-bottom:12px">Quedan guardados al cerrar el mes. La categoría habitual se completa sola al cargar un pago. El monto es lo pagado este mes.</p>
+      <p class="form-hint" style="margin-bottom:12px">Quedan guardados al cerrar el mes. La categoría la elegís en cada compra. El monto es lo pagado este mes.</p>
       <div id="proveedores-list"></div>
       <div class="prov-add">
         <input type="text" class="input" id="nuevo-proveedor" placeholder="Nuevo proveedor" onkeydown="if(event.key==='Enter')addProveedor()" />
-        <select class="input" id="nuevo-proveedor-cat" aria-label="Categoría habitual"></select>
         <button class="btn btn-primary" onclick="addProveedor()"><svg class="ic ic-sm"><use href="#i-plus"/></svg>Agregar</button>
       </div>
     </div>
@@ -939,9 +938,9 @@
 
 <div id="toast" role="status" aria-live="polite"><span class="toast-msg"></span><button class="toast-action"></button></div>
 
-<script src="config.js?v=4.4"></script>
-<script src="sync.js?v=4.4"></script>
-<script src="app.js?v=4.4"></script>
-<script src="reporte.js?v=4.4"></script>
+<script src="config.js?v=4.5"></script>
+<script src="sync.js?v=4.5"></script>
+<script src="app.js?v=4.5"></script>
+<script src="reporte.js?v=4.5"></script>
 </body>
 </html>
