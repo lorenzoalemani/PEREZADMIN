@@ -71,6 +71,14 @@ function rpDatos(d, mesAnio) {
     const cats = {};
     data.gastosGenerales.forEach(g => { const k = g.categoria || 'Otros'; cats[k] = (cats[k] || 0) + (Number(g.monto) || 0); });
     const categorias = Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([nombre, monto]) => ({ nombre, monto, color: getCatColor(nombre), merc: RP_MERC_RE.test(nombre) }));
+    const provs = {};
+    data.gastosGenerales.forEach(g => {
+      const nombre = provNombre(g);
+      if (!nombre) return;
+      const x = provs[g.provId || nombre] = provs[g.provId || nombre] || { nombre, monto: 0, n: 0 };
+      x.monto += Number(g.monto) || 0; x.n++;
+    });
+    const proveedores = Object.values(provs).sort((a, b) => b.monto - a.monto);
     const merc = categorias.filter(x => x.merc).reduce((t, x) => t + x.monto, 0);
     const otros = s.compras - merc;
 
@@ -107,7 +115,7 @@ function rpDatos(d, mesAnio) {
     };
 
     return {
-      c, s, costos, ventas, semana, worst, categorias, sueldos, medios, productos, stock, prev, hist, merc, otros, ind,
+      c, s, costos, ventas, semana, worst, categorias, proveedores, sueldos, medios, productos, stock, prev, hist, merc, otros, ind,
       pagos: calcPagosConsolidados(), fijos: data.gastosFijosDetalle, gastos: [...data.gastosGenerales].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))),
       adelantos: data.adelantos, egresos: data.egresosGanancia || [], fondo: data.fondoComun || [], saldoFC: calcSaldoFC(data.fondoComun),
       n: diasDelMes(c), mi: mesIdx(c.mes), anio: parseInt(c.anio, 10),
@@ -514,6 +522,16 @@ function rpBloques(R) {
     ${R.categorias.length ? `<div class="rp-card"><div class="rp-ch-t">Gastos generales por categoría</div>
     <div class="rp-hbars wide">${R.categorias.map(x => `<div class="row"><span class="k">${rpE(x.nombre)}</span>${rpBar(x.monto / maxCat, x.monto === maxCat ? '#141416' : '#9A9AA2')}<b>${fmt(x.monto)}</b><em>${pct(x.monto, s.ingresos)} vtas</em></div>`).join('')}</div></div>` : ''}` });
 
+  if (R.proveedores.length) {
+    const totP = R.proveedores.reduce((t, x) => t + x.monto, 0), maxP = Math.max(1, R.proveedores[0].monto);
+    B.push(rpTable({
+      titulo: 'Pagos por proveedor',
+      cols: '<col style="width:34%"><col style="width:10%"><col><col style="width:12%"><col style="width:17%">',
+      head: '<th>Proveedor</th><th class="r">Pagos</th><th></th><th class="r">Ventas</th><th class="r">Total</th>',
+      rows: R.proveedores.map(x => `<tr><td>${rpE(x.nombre)}</td><td class="r">${fmtInt(x.n)}</td><td>${rpBar(x.monto / maxP, '#9A9AA2')}</td><td class="r muted">${pct(x.monto, s.ingresos)}</td><td class="r">${fmt(x.monto)}</td></tr>`),
+      foot: `<td>Total</td><td class="r">${fmtInt(R.proveedores.reduce((t, x) => t + x.n, 0))}</td><td></td><td class="r">${pct(totP, s.ingresos)}</td><td class="r">${fmt(totP)}</td>`,
+    }));
+  }
   if (R.fijos.length) B.push(rpTable({
     titulo: 'Gastos fijos',
     cols: '<col><col style="width:34%"><col style="width:20%">',
@@ -590,7 +608,7 @@ function rpBloques(R) {
     titulo: 'Gastos generales',
     cols: '<col style="width:11%"><col><col style="width:19%"><col style="width:18%"><col style="width:16%">',
     head: '<th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Pagado con</th><th class="r">Monto</th>',
-    rows: R.gastos.map(g => `<tr><td>${formatDateShort(g.fecha)}</td><td>${rpE(g.nombre)}</td><td>${rpE(g.categoria)}</td><td class="muted">${rpE(g.medio) || '—'}</td><td class="r">${fmt(g.monto)}</td></tr>`),
+    rows: R.gastos.map(g => `<tr><td>${formatDateShort(g.fecha)}</td><td>${rpE(g.nombre)}${provNombre(g) && provNombre(g) !== g.nombre ? ` <span class="muted sm">· ${rpE(provNombre(g))}</span>` : ''}</td><td>${rpE(g.categoria)}</td><td class="muted">${rpE(g.medio) || '—'}</td><td class="r">${fmt(g.monto)}</td></tr>`),
     foot: `<td colspan="4">Total</td><td class="r">${fmt(s.compras)}</td>`,
   }));
 

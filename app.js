@@ -219,6 +219,7 @@ function makeDefaultData() {
       socio2Nombre: 'Emi',  socio2Pct: 40,
       plataformas: ['Efectivo', 'Mercado Pago 1', 'Mercado Pago 2'],
       categoriasGastos: [...CATEGORIAS_DEFAULT],
+      proveedores: [],
     },
     ventas: [],
     productos: { burgers: 0, dips: 0, papas: 0, nuggets: 0, aros: 0, boniatos: 0, cheesebites: 0, mousse: 0, bebidas: 0 },
@@ -313,6 +314,7 @@ function migrateData(d) {
   }
   // Cada categoría guardada tiene su color (en orden, así las primeras conservan el que ya tenían)
   d.config.categoriasGastos.forEach(c => assignCatColor(d.config, c));
+  if (!Array.isArray(d.config.proveedores)) d.config.proveedores = [];
 
   const gf = gfPagadoTotal(d.gastosFijosDetalle);
   if (gf > 0 || d.gastosFijosDetalle.length) d.balance.gastosFijos = gf;
@@ -464,6 +466,38 @@ function ensureCategoria(name) {
   list.push(n);
   assignCatColor(data.config, n);
   return n;
+}
+
+// ── Proveedores ──
+// Viven en la configuración, así pasan de un mes al otro. Cada gasto guarda el id
+// (provId) y también el nombre, para que los meses viejos se lean igual aunque se borre.
+const SIN_PROV = '__sin__';
+const SIN_PROV_COLOR = '#C9C9CE';
+function getProv(id) { return id ? (data.config.proveedores || []).find(p => p.id === id) || null : null; }
+function provNombre(g) { return getProv(g?.provId)?.nombre || g?.proveedor || ''; }
+function provColor(p) { return p?.color || catColorFallback(String(p?.nombre || '')); }
+// Lista para mostrar: los guardados + los que quedaron en gastos aunque se hayan quitado de la lista
+function getAllProvs() {
+  const list = [...(data.config.proveedores || [])];
+  data.gastosGenerales.forEach(g => {
+    if (g.provId && !list.some(p => p.id === g.provId)) list.push({ id: g.provId, nombre: g.proveedor || 'Proveedor eliminado', quitado: true });
+  });
+  return list.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+// Devuelve el proveedor con ese nombre; si no existe lo da de alta
+function ensureProveedor(name, categoria = '') {
+  const nombre = String(name || '').trim();
+  if (!nombre) return null;
+  const list = data.config.proveedores;
+  const found = list.find(p => p.nombre.toLowerCase() === nombre.toLowerCase());
+  if (found) return found;
+  // Id según el nombre: si se carga igual en dos dispositivos, o se borra y se vuelve a crear, es el mismo
+  let id = legacyId('proveedor', { nombre: nombre.toLowerCase() }, 0);
+  if (list.some(p => p.id === id)) id = uid();
+  const usados = new Set(list.map(p => p.color));
+  const p = { id, nombre, categoria, color: CAT_PALETTE.find(c => !usados.has(c)) || catColorFallback(nombre) };
+  list.push(p);
+  return p;
 }
 
 // ─────────────────────────────────────────────────────
@@ -1126,64 +1160,153 @@ function deleteGastoFijo(id) {
 // ─────────────────────────────────────────────────────
 // 14. GASTOS GENERALES
 // ─────────────────────────────────────────────────────
-function renderGastosGenerales() {
-  const total = data.gastosGenerales.reduce((s, g) => s + (g.monto || 0), 0);
+let gastosGView = 'cat';          // 'cat' = por categoría · 'prov' = por proveedor
+let currentProvFilter = 'Todos';
+function setGastosGView(v) { gastosGView = v; renderGastosGenerales(); }
+
+// Lo mismo sirve para las dos vistas: cambia por qué se agrupa
+function gastosGDim() {
+  if (gastosGView === 'prov') {
+    const items = getAllProvs().map(p => ({ key: p.id, label: p.nombre, color: provColor(p) }));
+    if (data.gastosGenerales.some(g => !g.provId)) items.push({ key: SIN_PROV, label: 'Sin proveedor', color: SIN_PROV_COLOR });
+    if (currentProvFilter !== 'Todos' && !items.some(i => i.key === currentProvFilter)) currentProvFilter = 'Todos';
+    return { prov: true, items, keyOf: g => g.provId || SIN_PROV, filter: currentProvFilter };
+  }
   const cats = getAllCats();
-  const bycat = {};
-  cats.forEach(c => { bycat[c] = 0; });
-  data.gastosGenerales.forEach(g => { bycat[g.categoria] = (bycat[g.categoria] || 0) + g.monto; });
-  const top = cats.filter(c => bycat[c] > 0).sort((a, b) => bycat[b] - bycat[a]);
   if (currentGastosGFilter !== 'Todos' && !cats.includes(currentGastosGFilter)) currentGastosGFilter = 'Todos';
+  return { prov: false, items: cats.map(c => ({ key: c, label: c, color: getCatColor(c) })), keyOf: g => g.categoria, filter: currentGastosGFilter };
+}
+function dot(color, style = '') { return `<span class="cat-dot" style="background:${color}${style}"></span>`; }
+function progressRow(label, color, monto, total, extra) {
+  return `<div class="progress-wrap">
+      <div class="progress-label"><span>${color ? dot(color) : ''}${label}</span><span>${fmt(monto)}${extra === undefined ? ' · ' + pct(monto, total) : extra}</span></div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${total ? (monto / total * 100).toFixed(1) : 0}%;background:${color || 'var(--brand)'}"></div></div>
+    </div>`;
+}
 
-  $('gastosg-kpis').innerHTML = [
-    kpi({ label: 'Total gastos generales', icon: 'box', value: fmt(total), sub: `${data.gastosGenerales.length} gastos`, cls: 'accent' }),
-    ...top.slice(0, 3).map(c => kpi({ label: `<span class="cat-dot" style="background:${getCatColor(c)}"></span>${esc(c)}`, value: fmt(bycat[c]), sub: `${pct(bycat[c], total)} del total` })),
-  ].join('');
+function renderGastosGenerales() {
+  const dim = gastosGDim();
+  const gastos = data.gastosGenerales;
+  const total = gastos.reduce((s, g) => s + (g.monto || 0), 0);
+  const by = {};
+  dim.items.forEach(i => { by[i.key] = 0; });
+  gastos.forEach(g => { const k = dim.keyOf(g); by[k] = (by[k] || 0) + g.monto; });
+  const conGasto = dim.items.filter(i => by[i.key] > 0);
+  const top = conGasto.filter(i => i.key !== SIN_PROV).sort((a, b) => by[b.key] - by[a.key]);
+  const provSel = dim.prov && dim.filter !== 'Todos' && dim.filter !== SIN_PROV ? dim.items.find(i => i.key === dim.filter) : null;
 
-  $('gastosg-filters').innerHTML = ['Todos', ...cats].map(c => `
-    <button class="chip ${currentGastosGFilter === c ? 'active' : ''}" onclick="setGastosGFilter(this.dataset.cat)" data-cat="${esc(c)}">
-      ${c !== 'Todos' ? `<span class="cat-dot" style="background:${getCatColor(c)};margin-right:0"></span>` : ''}${esc(c)}
+  document.querySelectorAll('#gastosg-view button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === gastosGView);
+    b.setAttribute('aria-pressed', b.dataset.view === gastosGView);
+  });
+
+  // Tarjetas
+  if (provSel) $('gastosg-kpis').innerHTML = provKpis(provSel);
+  else {
+    const sin = by[SIN_PROV] || 0;
+    const nCon = gastos.filter(g => g.provId).length;
+    $('gastosg-kpis').innerHTML = [
+      dim.prov
+        ? kpi({ label: 'Pagado a proveedores', icon: 'users', value: fmt(total - sin), sub: `${nCon} ${nCon === 1 ? 'pago' : 'pagos'}${sin ? ` · ${fmt(sin)} sin proveedor` : ''}`, cls: 'accent' })
+        : kpi({ label: 'Total gastos generales', icon: 'box', value: fmt(total), sub: `${gastos.length} gastos`, cls: 'accent' }),
+      ...top.slice(0, 3).map(i => kpi({ label: dot(i.color) + esc(i.label), value: fmt(by[i.key]), sub: `${pct(by[i.key], total)} del total` })),
+    ].join('');
+  }
+
+  // Filtros
+  $('gastosg-filters').innerHTML = [{ key: 'Todos', label: 'Todos' }, ...dim.items].map(i => `
+    <button class="chip ${dim.filter === i.key ? 'active' : ''}" onclick="setGastosGFilter(this.dataset.key)" data-key="${esc(i.key)}">
+      ${i.color ? dot(i.color, ';margin-right:0') : ''}${esc(i.label)}
     </button>`).join('');
 
-  renderGastosGeneralesTable();
+  renderGastosGeneralesTable(dim);
 
-  const activeCats = cats.filter(c => bycat[c] > 0);
-  makeChart('gastosg', 'chart-gastosg', doughnutConfig(activeCats, activeCats.map(c => bycat[c]), activeCats.map(getCatColor), total));
-  $('gastosg-subtotales').innerHTML = cats.map(c => `
-    <div class="progress-wrap">
-      <div class="progress-label"><span><span class="cat-dot" style="background:${getCatColor(c)}"></span>${esc(c)}</span><span>${fmt(bycat[c])} · ${pct(bycat[c], total)}</span></div>
-      <div class="progress-bar"><div class="progress-fill" style="width:${total ? (bycat[c] / total * 100).toFixed(1) : 0}%;background:${getCatColor(c)}"></div></div>
-    </div>`).join('');
+  // Torta y subtotales
+  if (provSel) {
+    const suyos = gastos.filter(g => g.provId === provSel.key);
+    const cats = {};
+    suyos.forEach(g => { cats[g.categoria] = (cats[g.categoria] || 0) + g.monto; });
+    const ks = Object.keys(cats).filter(k => cats[k] > 0);
+    $('gastosg-chart-title').textContent = `${provSel.label} · por categoría`;
+    makeChart('gastosg', 'chart-gastosg', doughnutConfig(ks, ks.map(k => cats[k]), ks.map(getCatColor), by[provSel.key]));
+    const meses = provMeses(provSel.key);
+    const max = Math.max(1, ...meses.map(m => m.total));
+    $('gastosg-sub-title').textContent = `${provSel.label} · mes a mes`;
+    $('gastosg-subtotales').innerHTML = meses.map(m => progressRow(esc(m.label), '', m.total, max, ` · ${m.n} ${m.n === 1 ? 'pago' : 'pagos'}`)).join('');
+    return;
+  }
+  $('gastosg-chart-title').textContent = dim.prov ? 'Por proveedor' : 'Por categoría';
+  $('gastosg-sub-title').textContent = 'Subtotales';
+  makeChart('gastosg', 'chart-gastosg', doughnutConfig(conGasto.map(i => i.label), conGasto.map(i => by[i.key]), conGasto.map(i => i.color), total));
+  const filas = dim.prov ? dim.items.slice().sort((a, b) => (a.key === SIN_PROV) - (b.key === SIN_PROV) || by[b.key] - by[a.key]) : dim.items;
+  $('gastosg-subtotales').innerHTML = filas.map(i => progressRow(esc(i.label), i.color, by[i.key], total)).join('')
+    || '<p class="text-muted">Todavía no cargaste proveedores.</p>';
 }
-function setGastosGFilter(cat) { currentGastosGFilter = cat; renderGastosGenerales(); }
+function setGastosGFilter(key) {
+  if (gastosGView === 'prov') currentProvFilter = key; else currentGastosGFilter = key;
+  renderGastosGenerales();
+}
 
-function gastoRowHTML(g, indent = false) {
+// Pagos a un proveedor en los últimos meses (cerrados + el actual)
+function provMeses(id) {
+  const suma = (label, list) => {
+    const l = (list || []).filter(g => g.provId === id);
+    return { label, n: l.length, total: l.reduce((s, g) => s + (Number(g.monto) || 0), 0) };
+  };
+  const { mes, anio } = data.config;
+  const prev = getHistorial().filter(h => mesAnioOrder(h.mesAnio) < mesAnioOrder(`${mes}_${anio}`)).slice(-5)
+    .map(h => suma(mesAnioLabel(h.mesAnio), h.data?.gastosGenerales));
+  while (prev.length && !prev[0].n) prev.shift();
+  return [...prev, suma(`${mes} ${anio}`, data.gastosGenerales)].reverse();
+}
+function provKpis(p) {
+  const pagos = data.gastosGenerales.filter(g => g.provId === p.key).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  const tot = pagos.reduce((s, g) => s + g.monto, 0);
+  const compras = data.gastosGenerales.reduce((s, g) => s + g.monto, 0);
+  const ant = provMeses(p.key)[1];
+  const ult = pagos[0];
+  return [
+    kpi({ label: esc(p.label), icon: 'users', value: fmt(tot), sub: `${pct(tot, compras)} de los gastos generales`, cls: 'accent' }),
+    kpi({ label: 'Pagos del mes', value: fmtInt(pagos.length), sub: pagos.length ? `${fmt(tot / pagos.length)} en promedio` : 'Sin pagos este mes' }),
+    kpi({ label: 'Último pago', value: ult ? fmt(ult.monto) : '—', sub: ult ? formatDate(ult.fecha) : 'Sin pagos este mes' }),
+    kpi({ label: 'Mes anterior', value: ant ? fmt(ant.total) : '—', sub: ant ? `${esc(ant.label)} · ${ant.n} ${ant.n === 1 ? 'pago' : 'pagos'}` : 'Sin datos anteriores' }),
+  ].join('');
+}
+
+// La tercera columna muestra el dato que no está en el título del grupo
+function gastoRowHTML(g, dim, indent = false) {
+  let col;
+  if (dim.prov && g.provId) col = `<span class="badge badge-gray">${dot(getCatColor(g.categoria), ';margin-right:0')}${esc(g.categoria)}</span>`;
+  else if (dim.prov) col = `<span class="badge badge-gray">${dot(getCatColor(g.categoria), ';margin-right:0')}${esc(g.categoria)}</span>
+      <select class="prov-asignar ro-hide" onchange="asignarProveedor('${g.id}', this.value)" aria-label="Asignar proveedor">${provOptions('', 'Asignar proveedor…')}</select>`;
+  else col = provNombre(g) ? `<span class="badge badge-gray">${dot(provColor(getProv(g.provId) || { nombre: g.proveedor }), ';margin-right:0')}${esc(provNombre(g))}</span>` : '<span class="text-muted">—</span>';
   return `<tr>
     <td class="text-muted" ${indent ? 'style="padding-left:28px"' : ''}>${formatDate(g.fecha)}</td>
     <td>${esc(g.nombre)}</td>
-    <td><span class="badge badge-gray"><span class="cat-dot" style="background:${getCatColor(g.categoria)};margin-right:0"></span>${esc(g.categoria)}</span></td>
+    <td>${col}</td>
     <td>${medioBadge(g.medio)}</td>
     <td class="r fw-600">${fmt(g.monto)}</td>
     <td class="r">${rowActions(`editGastoG('${g.id}')`, `deleteGastoG('${g.id}')`)}</td>
   </tr>`;
 }
-function renderGastosGeneralesTable() {
-  const isTodos = currentGastosGFilter === 'Todos';
-  const list = (isTodos ? data.gastosGenerales : data.gastosGenerales.filter(g => g.categoria === currentGastosGFilter))
+function renderGastosGeneralesTable(dim) {
+  const isTodos = dim.filter === 'Todos';
+  const list = (isTodos ? data.gastosGenerales : data.gastosGenerales.filter(g => dim.keyOf(g) === dim.filter))
     .slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
   const total = list.reduce((s, g) => s + g.monto, 0);
   let rows = '';
-  if (!list.length) rows = emptyRow(6, isTodos ? 'Todavía no cargaste gastos este mes.' : 'No hay gastos en esta categoría.', 'box');
+  if (!list.length) rows = emptyRow(6, isTodos ? 'Todavía no cargaste gastos este mes.' : dim.prov ? 'No hay pagos a este proveedor este mes.' : 'No hay gastos en esta categoría.', 'box');
   else if (isTodos) {
-    getAllCats().forEach(cat => {
-      const items = list.filter(g => g.categoria === cat);
+    dim.items.forEach(it => {
+      const items = list.filter(g => dim.keyOf(g) === it.key);
       if (!items.length) return;
-      rows += `<tr class="group-row"><td colspan="4"><span class="cat-dot" style="background:${getCatColor(cat)}"></span>${esc(cat)} <span class="text-muted">· ${items.length}</span></td><td class="r">${fmt(items.reduce((s, g) => s + g.monto, 0))}</td><td></td></tr>`;
-      rows += items.map(g => gastoRowHTML(g, true)).join('');
+      rows += `<tr class="group-row"><td colspan="4">${dot(it.color)}${esc(it.label)} <span class="text-muted">· ${items.length}</span></td><td class="r">${fmt(items.reduce((s, g) => s + g.monto, 0))}</td><td></td></tr>`;
+      rows += items.map(g => gastoRowHTML(g, dim, true)).join('');
     });
-  } else rows = list.map(g => gastoRowHTML(g)).join('');
+  } else rows = list.map(g => gastoRowHTML(g, dim)).join('');
+  $('gastosg-col3').textContent = dim.prov ? 'Categoría' : 'Proveedor';
   $('gastosg-tbody').innerHTML = rows;
-  $('gastosg-total').innerHTML = `<td colspan="4">Total${isTodos ? '' : ' · ' + esc(currentGastosGFilter)}</td><td class="r">${fmt(total)}</td><td></td>`;
+  $('gastosg-total').innerHTML = `<td colspan="4">Total${isTodos ? '' : ' · ' + esc(dim.items.find(i => i.key === dim.filter)?.label || '')}</td><td class="r">${fmt(total)}</td><td></td>`;
 }
 
 // Medio con el que se pagó un gasto (las mismas plataformas del cierre del día)
@@ -1210,14 +1333,47 @@ function toggleCategoriaCustom() {
   $('gg-custom-wrap').style.display = isNew ? '' : 'none';
   if (isNew) $('gg-categoria-custom').focus();
 }
+function provOptions(selected, vacio = 'Sin proveedor') {
+  return `<option value="">${vacio}</option>`
+    + getAllProvs().filter(p => !p.quitado || p.id === selected).map(p => `<option value="${esc(p.id)}" ${p.id === selected ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')
+    + '<option value="__custom__">+ Nuevo proveedor…</option>';
+}
+function onProveedorChange() {
+  const v = $('gg-proveedor').value;
+  $('gg-prov-wrap').style.display = v === '__custom__' ? '' : 'none';
+  if (v === '__custom__') { $('gg-proveedor-custom').focus(); return; }
+  // Trae la categoría de siempre de ese proveedor (se puede cambiar)
+  const cat = getProv(v)?.categoria;
+  if (cat) { fillCategoriaSelect(cat); toggleCategoriaCustom(); }
+}
+// Asignar proveedor desde la tabla a un gasto que ya estaba cargado
+function asignarProveedor(gastoId, v) {
+  if (v === '__custom__') {
+    renderGastosGenerales();
+    editGastoG(gastoId);
+    $('gg-proveedor').value = '__custom__';
+    onProveedorChange();
+    return;
+  }
+  const g = data.gastosGenerales.find(x => x.id === gastoId), p = getProv(v);
+  if (!g || !p) return;
+  g.provId = p.id; g.proveedor = p.nombre;
+  if (!p.categoria) p.categoria = g.categoria;
+  saveData(`Asignado a ${p.nombre}`);
+}
 function openAddGastoGModal() {
   $('gg-edit-index').value = '';
   $('gg-fecha').value = todayISO();
   $('gg-nombre').value = '';
   $('gg-monto').value = '';
   $('gg-categoria-custom').value = '';
-  const pre = currentGastosGFilter !== 'Todos' ? currentGastosGFilter : (data.config.categoriasGastos[0] || '');
+  // Si estás viendo un proveedor o una categoría, ya viene elegido
+  const provPre = gastosGView === 'prov' ? getProv(currentProvFilter) : null;
+  const pre = provPre?.categoria || (gastosGView === 'cat' && currentGastosGFilter !== 'Todos' ? currentGastosGFilter : (data.config.categoriasGastos[0] || ''));
   fillCategoriaSelect(pre);
+  $('gg-proveedor').innerHTML = provOptions(provPre?.id || '');
+  $('gg-proveedor-custom').value = '';
+  $('gg-prov-wrap').style.display = 'none';
   fillMedioSelect('gg-medio');
   $('gg-custom-wrap').style.display = 'none';
   openModal('modal-gastosg');
@@ -1231,6 +1387,9 @@ function editGastoG(id) {
   $('gg-monto').value = g.monto;
   $('gg-categoria-custom').value = '';
   fillCategoriaSelect(g.categoria);
+  $('gg-proveedor').innerHTML = provOptions(g.provId || '');
+  $('gg-proveedor-custom').value = '';
+  $('gg-prov-wrap').style.display = 'none';
   fillMedioSelect('gg-medio', g.medio || '');
   $('gg-custom-wrap').style.display = 'none';
   openModal('modal-gastosg');
@@ -1238,18 +1397,28 @@ function editGastoG(id) {
 function saveGastoG() {
   const id = $('gg-edit-index').value;
   const fecha = $('gg-fecha').value;
-  const nombre = $('gg-nombre').value.trim();
+  let nombre = $('gg-nombre').value.trim();
   const monto = num($('gg-monto').value);
   let categoria = $('gg-categoria').value;
   const medio = $('gg-medio').value;
-  if (!nombre) { showToast('Completá la descripción'); return; }
+  const provSel = $('gg-proveedor').value;
+  const provNuevo = provSel === '__custom__' ? $('gg-proveedor-custom').value.trim() : '';
+  if (provSel === '__custom__' && !provNuevo) { showToast('Escribí el nombre del nuevo proveedor'); return; }
+  // Con proveedor, la descripción es opcional
+  if (!nombre && provSel) nombre = provNuevo || getProv(provSel)?.nombre || data.gastosGenerales.find(g => g.id === id)?.proveedor || '';
+  if (!nombre) { showToast('Completá la descripción o elegí un proveedor'); return; }
   if (categoria === '__custom__') {
     categoria = ensureCategoria($('gg-categoria-custom').value);
     if (!categoria) { showToast('Escribí el nombre de la nueva categoría'); return; }
   } else ensureCategoria(categoria);
   const i = data.gastosGenerales.findIndex(g => g.id === id);
-  if (i >= 0) data.gastosGenerales[i] = { ...data.gastosGenerales[i], fecha, nombre, monto, categoria, medio };
-  else data.gastosGenerales.push({ id: uid(), fecha, nombre, monto, categoria, medio });
+  const p = provNuevo ? ensureProveedor(provNuevo, categoria) : getProv(provSel);
+  if (p && !p.categoria) p.categoria = categoria;
+  const provId = p ? p.id : provSel;
+  const proveedor = p ? p.nombre : (provSel ? data.gastosGenerales[i]?.proveedor || '' : '');
+  const campos = { fecha, nombre, monto, categoria, medio, provId, proveedor };
+  if (i >= 0) data.gastosGenerales[i] = { ...data.gastosGenerales[i], ...campos };
+  else data.gastosGenerales.push({ id: uid(), ...campos });
   closeModal('modal-gastosg');
   saveData('Gasto guardado');
 }
@@ -1258,6 +1427,66 @@ function deleteGastoG(id) {
   data.gastosGenerales = data.gastosGenerales.filter(g => g.id !== id);
   if (!data.gastosGenerales.length) data.balance.compras = 0;
   saveData('Gasto eliminado');
+}
+
+// Administrar proveedores
+function openProveedoresModal() {
+  renderProveedoresList();
+  $('nuevo-proveedor').value = '';
+  $('nuevo-proveedor-cat').innerHTML = provCatOptions('');
+  openModal('modal-proveedores');
+}
+function provCatOptions(sel) {
+  const cats = getAllCats();
+  if (sel && !cats.includes(sel)) cats.push(sel);
+  return '<option value="">Categoría habitual…</option>' + cats.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
+}
+function renderProveedoresList() {
+  const list = [...data.config.proveedores].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  $('proveedores-list').innerHTML = list.map(p => {
+    const suyos = data.gastosGenerales.filter(g => g.provId === p.id);
+    return `<div class="list-row prov-row">
+      <label class="color-swatch" title="Cambiar color" style="background:${provColor(p)}">
+        <input type="color" value="${provColor(p)}" onchange="updateProveedor('${p.id}', 'color', this.value)" aria-label="Color de ${esc(p.nombre)}" />
+      </label>
+      <input class="input grow" value="${esc(p.nombre)}" onchange="updateProveedor('${p.id}', 'nombre', this.value)" aria-label="Nombre del proveedor" />
+      <select class="input" onchange="updateProveedor('${p.id}', 'categoria', this.value)" aria-label="Categoría habitual">${provCatOptions(p.categoria)}</select>
+      <span class="small text-muted prov-tot">${fmt(suyos.reduce((s, g) => s + g.monto, 0))}</span>
+      <button class="icon-btn danger" onclick="deleteProveedor('${p.id}')" aria-label="Eliminar proveedor">${ic('trash', 'ic-sm')}</button>
+    </div>`;
+  }).join('') || '<p class="text-muted">Todavía no cargaste proveedores. Agregá el primero acá abajo.</p>';
+}
+function addProveedor() {
+  const nombre = $('nuevo-proveedor').value.trim();
+  if (!nombre) return;
+  if (data.config.proveedores.some(p => p.nombre.toLowerCase() === nombre.toLowerCase())) { showToast('Ese proveedor ya existe'); return; }
+  ensureProveedor(nombre, $('nuevo-proveedor-cat').value);
+  $('nuevo-proveedor').value = '';
+  commit({ toast: 'Proveedor agregado' });
+  renderProveedoresList();
+  $('nuevo-proveedor').focus();
+}
+function updateProveedor(id, campo, value) {
+  const p = getProv(id);
+  if (!p) return;
+  const v = String(value).trim();
+  if (campo === 'nombre') {
+    if (!v || v === p.nombre) { renderProveedoresList(); return; }
+    if (data.config.proveedores.some(x => x.id !== id && x.nombre.toLowerCase() === v.toLowerCase())) { showToast('Ese proveedor ya existe'); renderProveedoresList(); return; }
+    data.gastosGenerales.forEach(g => { if (g.provId === id) g.proveedor = v; });
+  }
+  p[campo] = v;
+  commit({ toast: 'Proveedor actualizado' });
+  renderProveedoresList();
+}
+function deleteProveedor(id) {
+  const p = getProv(id);
+  if (!p) return;
+  const usos = data.gastosGenerales.filter(g => g.provId === id).length;
+  if (!confirm(usos ? `¿Quitar "${p.nombre}" de la lista? ${usos === 1 ? 'El pago de este mes lo conserva' : `Los ${usos} pagos de este mes lo conservan`}.` : `¿Eliminar el proveedor "${p.nombre}"?`)) return;
+  data.config.proveedores = data.config.proveedores.filter(x => x.id !== id);
+  commit({ toast: 'Proveedor eliminado' });
+  renderProveedoresList();
 }
 
 // Administrar categorías
@@ -1708,7 +1937,7 @@ function renderHistorialDetail() {
       <div class="box table-wrap"><table>
         <thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th class="hide-sm">Pagado con</th><th class="r">Monto</th><th></th></tr></thead>
         <tbody>${gg.map(g => `<tr>
-          <td class="text-muted">${formatDate(g.fecha)}</td><td>${esc(g.nombre)}</td>
+          <td class="text-muted">${formatDate(g.fecha)}</td><td>${esc(g.nombre)}${provNombre(g) && provNombre(g) !== g.nombre ? `<div class="small text-muted">${esc(provNombre(g))}</div>` : ''}</td>
           <td><span class="badge badge-gray"><span class="cat-dot" style="background:${getCatColor(g.categoria)};margin-right:0"></span>${esc(g.categoria)}</span></td>
           <td class="hide-sm">${medioBadge(g.medio)}</td>
           <td class="r fw-600">${fmt(g.monto)}</td><td class="r">${acts('gastosGenerales', g.id)}</td>
@@ -1822,6 +2051,7 @@ function histFieldsFor(coll, d, rec = {}) {
         { k: 'nombre', label: 'Descripción', type: 'text', value: rec.nombre || '', full: true, required: true },
         { k: 'categoria', label: 'Categoría', type: 'select', options: cats.map(x => [x, x]), value: rec.categoria || cats[0] },
         histMedioField(d, rec),
+        { k: 'proveedor', label: 'Proveedor (si es nuevo, escribilo)', type: 'text', value: provNombre(rec), suggest: getAllProvs().map(p => p.nombre), full: true },
       ];
     }
     case 'gastosFijosDetalle':
@@ -1878,6 +2108,16 @@ function histApply(coll, d, id, v) {
   const fields = {};
   histFieldsFor(coll, d).forEach(f => { fields[f.k] = f.type === 'number' ? num(v[f.k]) : v[f.k]; });
   if (coll === 'gastosGenerales' && fields.categoria) ensureCategoriaIn(d, fields.categoria);
+  if (coll === 'gastosGenerales') {
+    const rec = d.gastosGenerales.find(x => x.id === id);
+    if (!fields.proveedor) fields.provId = '';
+    else if (!rec?.provId || provNombre(rec) !== fields.proveedor) {
+      const antes = data.config.proveedores.length;
+      const p = ensureProveedor(fields.proveedor, fields.categoria);
+      fields.provId = p.id; fields.proveedor = p.nombre;
+      if (data.config.proveedores.length > antes) commit({ render: false });
+    }
+  }
   const arr = d[coll];
   const i = arr.findIndex(x => x.id === id);
   if (i >= 0) arr[i] = { ...arr[i], ...fields };
@@ -2134,7 +2374,7 @@ function savePlataformas() {
 }
 
 function resetData() {
-  if (!confirm('¿Borrar todos los datos del mes actual (ventas, gastos, adelantos, días trabajados)?\n\nNo se guarda en el historial. Empleados, categorías y configuración se mantienen.')) return;
+  if (!confirm('¿Borrar todos los datos del mes actual (ventas, gastos, adelantos, días trabajados)?\n\nNo se guarda en el historial. Empleados, categorías, proveedores y configuración se mantienen.')) return;
   data.ventas = []; data.gastosGenerales = []; data.adelantos = []; data.egresosGanancia = [];
   data.fondoComun = []; data.sueldosRegistros = []; data.pagos = [];
   PRODUCTOS_CONFIG.forEach(p => { data.productos[p.key] = 0; });
@@ -2216,8 +2456,8 @@ function exportCSV() {
   calcPagosConsolidados().forEach(p => rows.push([p.nombre, p.monto, pct(p.monto, tp)]));
   rows.push([], ['GASTOS FIJOS'], ['Concepto', 'Monto']);
   data.gastosFijosDetalle.forEach(g => rows.push([g.nombre, g.monto]));
-  rows.push([], ['GASTOS GENERALES'], ['Fecha', 'Descripción', 'Categoría', 'Monto']);
-  data.gastosGenerales.forEach(g => rows.push([g.fecha, g.nombre, g.categoria, g.monto]));
+  rows.push([], ['GASTOS GENERALES'], ['Fecha', 'Descripción', 'Categoría', 'Proveedor', 'Monto']);
+  data.gastosGenerales.forEach(g => rows.push([g.fecha, g.nombre, g.categoria, provNombre(g), g.monto]));
   rows.push([], ['SUELDOS'], ['Fecha', 'Empleado', 'Función', 'Días', 'Monto', 'Nota']);
   [...data.sueldosRegistros].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).forEach(r => rows.push([r.fecha, regNombre(r), r.funcion, Number(r.dias) || 1, r.monto, r.nota || '']));
   rows.push([], ['STOCK (último estado)'], ['Producto', 'Estado', 'Fecha de revisión', 'Nota']);

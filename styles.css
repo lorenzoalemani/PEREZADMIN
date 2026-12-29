@@ -1323,3 +1323,28 @@ tr.gf-ok td:first-child, tr.gf-ok td:nth-child(2) { color: var(--text-2); }
 .rp-est .row b { font-variant-numeric: tabular-nums; }
 .rp-est .row .rp-bar { grid-column: 1 / -1; height: 5px; }
 .rp-est .row.g b, .rp-est .row.g span { color: #C8102E; font-weight: 700; }
+
+/* ═════ v4.4 · Proveedores ═════ */
+.seg { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px; border-radius: 10px; background: var(--surface-3); }
+.seg button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 8px; background: none;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; transition: background .15s, color .15s; }
+.seg button:hover { color: var(--text); }
+.seg button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.seg button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.prov-asignar { display: block; margin-top: 6px; max-width: 180px; padding: 5px 8px; border: 1px dashed var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; }
+.prov-row select.input { width: 170px; }
+.prov-tot { min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.prov-add { display: flex; gap: 8px; margin-top: 14px; }
+.prov-add select { width: 190px; }
+@media (max-width: 767px) {
+  .seg { display: flex; }
+  .seg button { flex: 1; padding: 10px 8px; }
+  .prov-row { flex-wrap: wrap; }
+  .prov-row .grow { flex: 1 1 calc(100% - 110px); }
+  .prov-row select.input { order: 5; flex: 1; width: auto; }
+  .prov-row .prov-tot { order: 6; }
+  .prov-add { flex-wrap: wrap; }
+  .prov-add input { flex: 1 1 100%; }
+  .prov-add select { flex: 1; width: auto; }
+}
+@media (pointer: coarse) { .prov-asignar { font-size: 16px; min-height: 40px; } }
